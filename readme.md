@@ -45,9 +45,9 @@ Instead of relying on hard-coded rules (like "counting fingers"), this project u
 
 This project relies on the following core libraries:
 
-* **[OpenCV (cv2)](https://opencv.org/)**: Used for accessing the webcam, processing image frames, rendering UI text, and displaying the split-screen windows.
-* **[Google MediaPipe](https://developers.google.com/mediapipe)**: The powerhouse behind the real-time, high-fidelity hand tracking and landmark extraction.
-* **[NumPy](https://numpy.org/)**: Used for matrix operations and horizontally stacking (concatenating) the camera feed and meme images seamlessly.
+* **[Google MediaPipe](https://developers.google.com/mediapipe) (v0.10.32)**: The powerhouse behind the real-time, high-fidelity hand tracking and landmark extraction.
+* **[OpenCV (cv2)](https://opencv.org/) (v2.4.2)**: Used for accessing the webcam, processing image frames, rendering UI text, and displaying the split-screen windows.
+* **[NumPy](https://numpy.org/) (v4.13.0.92)**: Used for matrix operations and horizontally stacking (concatenating) the camera feed and meme images seamlessly.
 
 *Built-in Python Modules used:* `os`, `json`, `math`, `time` (No installation required for these).
 
@@ -67,7 +67,7 @@ Ensure you have the main Python script (`main.py` or whatever you named it) in y
 Open your terminal or command prompt and run the following command to install the required external libraries:
 
 ```bash
-pip install opencv-python mediapipe numpy
+pip install mediapipe==0.10.32 numpy==2.4.2 opencv-python==4.13.0.92
 ```
 (Note: Depending on your system environment, you might need to use pip3 instead of pip)
 

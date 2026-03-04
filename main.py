@@ -1,5 +1,7 @@
 import cv2
 import mediapipe as mp
+from mediapipe.tasks import python
+from mediapipe.tasks.python import vision
 import os
 import json
 import numpy as np
@@ -11,22 +13,56 @@ import time
 # ==========================================
 IMG_FOLDER = "dis_img"
 DATA_FILE = "gestures_data.json"
-CRITICAL_THRESHOLD = 0.3 # Acceptable error threshold
+CRITICAL_THRESHOLD = 0.3 # THIS ONE CAN BE TUNED BASED ON YOUR TESTING (Lower = Stricter Matching)
+MODEL_PATH = "hand_landmarker.task" # Model file for Tasks API
+
+print(f"MediaPipe version: {mp.__version__}")
+print(f"NumPy version: {np.__version__}")
+print(f"OpenCV version: {cv2.__version__}")
 
 # Create folder automatically if it doesn't exist
 os.makedirs(IMG_FOLDER, exist_ok=True)
 
-# Mathematical function: Normalize hand landmarks
+# Define Hand Connections manually
+HAND_CONNECTIONS = [
+    (0, 1), (1, 2), (2, 3), (3, 4),        # Thumb
+    (0, 5), (5, 6), (6, 7), (7, 8),        # Index finger
+    (5, 9), (9, 10), (10, 11), (11, 12),   # Middle finger
+    (9, 13), (13, 14), (14, 15), (15, 16), # Ring finger
+    (13, 17), (17, 18), (18, 19), (19, 20),# Pinky
+    (0, 17)                                # Palm base
+]
+
+def draw_landmarks_cv2(image, hand_landmarks):
+    """Draws hand landmarks and connections using pure OpenCV"""
+    h, w, c = image.shape
+    pixel_landmarks = []
+    
+    # Convert normalized coordinates to pixel coordinates
+    for lm in hand_landmarks:
+        px, py = int(lm.x * w), int(lm.y * h)
+        pixel_landmarks.append((px, py))
+        
+    # Draw connections (lines)
+    for connection in HAND_CONNECTIONS:
+        start_idx, end_idx = connection
+        cv2.line(image, pixel_landmarks[start_idx], pixel_landmarks[end_idx], (0, 255, 0), 2)
+        
+    # Draw landmarks (circles)
+    for px, py in pixel_landmarks:
+        cv2.circle(image, (px, py), 4, (0, 0, 255), -1)
+
+# Mathematical function: Normalize hand landmarks (Updated for Tasks API structure)
 def normalize_hand(hand_landmarks):
-    wrist_x = hand_landmarks.landmark[0].x
-    wrist_y = hand_landmarks.landmark[0].y
-    mcp_x = hand_landmarks.landmark[9].x
-    mcp_y = hand_landmarks.landmark[9].y
+    wrist_x = hand_landmarks[0].x
+    wrist_y = hand_landmarks[0].y
+    mcp_x = hand_landmarks[9].x
+    mcp_y = hand_landmarks[9].y
     scale = math.hypot(mcp_x - wrist_x, mcp_y - wrist_y)
     if scale < 1e-6: scale = 1e-6 
     
     normalized_points = []
-    for lm in hand_landmarks.landmark:
+    for lm in hand_landmarks:
         nx = (lm.x - wrist_x) / scale
         ny = (lm.y - wrist_y) / scale
         normalized_points.append([nx, ny])
@@ -48,11 +84,23 @@ if os.path.exists(DATA_FILE):
     with open(DATA_FILE, 'r') as f:
         saved_data = json.load(f)
 
-# MediaPipe Initialization
+# Initialize MediaPipe Tasks API
+if not os.path.exists(MODEL_PATH):
+    print(f"ERROR: Model file '{MODEL_PATH}' not found!")
+    exit(1)
+
+base_options = python.BaseOptions(model_asset_path=MODEL_PATH)
+options = vision.HandLandmarkerOptions(
+    base_options=base_options,
+    num_hands=4,
+    min_hand_detection_confidence=0.7,
+    min_hand_presence_confidence=0.7,
+    min_tracking_confidence=0.7
+)
+detector = vision.HandLandmarker.create_from_options(options)
+
+# Camera Initialization
 cap = cv2.VideoCapture(0)
-mp_hand = mp.solutions.hands
-hands = mp_hand.Hands(max_num_hands=4, min_detection_confidence=0.7) 
-mp_draw = mp.solutions.drawing_utils
 
 # Load meme images into memory
 def load_memes():
@@ -72,10 +120,10 @@ black_screen = np.zeros((480, 640, 3), dtype=np.uint8)
 # AUTO-CLEANUP SYSTEM (Handle deleted images)
 orphaned_keys = [k for k in saved_data.keys() if k not in meme_filenames]
 if orphaned_keys:
-    print(f"🧹 พบข้อมูลตกค้าง {len(orphaned_keys)} รายการ (รูปภาพถูกลบไปแล้ว) กำลังทำความสะอาด...")
+    print(f"พบข้อมูลตกค้าง {len(orphaned_keys)} รายการ (รูปภาพถูกลบไปแล้ว)")
     for k in orphaned_keys:
         del saved_data[k]
-        print(f"   - ลบข้อมูลท่าทางของ: {k}")
+        print(f"ลบข้อมูลท่าทางของ: {k}")
     # Update JSON file after cleanup
     with open(DATA_FILE, 'w') as f:
         json.dump(saved_data, f)
@@ -97,14 +145,15 @@ while True:
     img = cv2.resize(img, (640, 480))
     image_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     
-    # Process Hands
-    hand_results = hands.process(image_rgb)
+    # Process Hands using Tasks API
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_rgb)
+    detection_result = detector.detect(mp_image)
     
     live_norm_hands = []
-    if hand_results.multi_hand_landmarks:
-        for landmark in hand_results.multi_hand_landmarks:
-            mp_draw.draw_landmarks(img, landmark, mp_hand.HAND_CONNECTIONS)
-            live_norm_hands.append(normalize_hand(landmark))
+    if detection_result.hand_landmarks:
+        for hand_landmarks in detection_result.hand_landmarks:
+            draw_landmarks_cv2(img, hand_landmarks)
+            live_norm_hands.append(normalize_hand(hand_landmarks))
 
     key = cv2.waitKey(1) & 0xFF
 
@@ -153,7 +202,6 @@ while True:
                 best_match_name = meme_name
 
         right_panel = black_screen.copy() 
-        # Safe check to ensure the matched meme image exists before displaying
         if best_match_name and best_match_name in loaded_memes:
             right_panel = loaded_memes[best_match_name]
             cv2.putText(img, f"Matched: {best_match_name}", (10, 130), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
